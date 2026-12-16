@@ -1,58 +1,28 @@
-# Omini Android App
+# Omini Android App — আপডেটেড সোর্স
 
-Omini হলো YouTube Data API v3 দিয়ে ভিডিও খোঁজার এবং YouTube-এর অনুমোদিত IFrame Player দিয়ে ভিডিও চালানোর একটি Android Studio starter project।
+## এই সংস্করণে পরিবর্তন
+- সার্চ বক্স হোমপেজেই স্থায়ীভাবে রাখা হয়েছে; আলাদা সার্চ পেজ খোলে না।
+- YouTube Data API থেকে প্রতি পেজে সর্বোচ্চ ৫০টি ফলাফল আনা হয়। `আরও ফলাফল দেখুন` চাপলে পরের পেজ আনা হয়; API-এর `nextPageToken` শেষ হলে আর পেজ থাকবে না।
+- গান/মুভি ফিল্টার Settings-এর ভেতরে রাখা হয়েছে।
+- Settings-এ YouTube API Key, ঐচ্ছিক AI API Key ফিল্ড এবং গান/মুভি ফিল্টার আছে। AI API Key ফিল্ডটি সংরক্ষণ করে, কিন্তু এই সংস্করণে AI ফিচারের সঙ্গে সংযুক্ত নয়।
+- ভিডিও প্লেয়ার WebView-এর বদলে YouTube-এর অনুমোদিত IFrame embed ব্যবহার করে; ল্যান্ডস্কেপ মোডে খোলে এবং YouTube player-এর fullscreen custom view সমর্থনের ব্যবস্থা যোগ করা হয়েছে।
+- Omini-এর নিজস্ব launcher icon যোগ করা হয়েছে।
+- Saved videos এবং search history রাখা হয়েছে।
 
-## যা আছে
-- YouTube ভিডিও সার্চ (YouTube Data API v3)
-- ভিডিও thumbnail, title ও channel name
-- YouTube IFrame Embedded Player
-- Settings থেকে API key যোগ/পরিবর্তন/মুছে ফেলা
-- Saved videos (বুকমার্ক)
-- Recent search history
-- বিষয়ভিত্তিক দ্রুত সার্চ chips (Gaming, Learning, News, Science)
-- গান/মুভি ধরনের ভিডিও লুকানোর জন্য চালু/বন্ধ করা যায় এমন ফিল্টার
-- নেটওয়ার্ক/API error message
+## Build
+Android Studio-তে `Omini` ফোল্ডার খুলুন। JDK 17, Android SDK 35 এবং Gradle plugin dependencies প্রয়োজন।
 
-## Android Studio-তে চালানোর নিয়ম
-1. ZIP extract করুন।
-2. Android Studio খুলে **Open** নির্বাচন করুন এবং `Omini` ফোল্ডারটি খুলুন।
-3. Gradle Sync শেষ হতে দিন।
-4. Android ফোনে USB debugging চালু করে Run চাপুন, অথবা Emulator ব্যবহার করুন।
-5. অ্যাপ খুলে Settings আইকনে গিয়ে API key বসিয়ে Save করুন।
-
-## API key তৈরি
-1. Google Cloud Console: https://console.cloud.google.com/
+## API Key
+1. https://console.cloud.google.com/
 2. একটি project তৈরি/নির্বাচন করুন।
-3. APIs & Services → Library থেকে **YouTube Data API v3** enable করুন।
-4. APIs & Services → Credentials → Create Credentials → API key।
-5. key কপি করে Omini → Settings-এ দিন।
+3. YouTube Data API v3 enable করুন।
+4. Credentials থেকে API key তৈরি করুন।
+5. Omini → Settings-এ key বসিয়ে Save করুন।
 
-## গুরুত্বপূর্ণ
-- এই project-এ কোনো API key দেওয়া নেই। নিজের key যোগ করতে হবে।
-- YouTube Data API quota/usage limit প্রযোজ্য।
-- API key Android অ্যাপের মধ্যে ব্যবহার করলে দক্ষ ব্যবহারকারী সেটি বের করতে পারে। Google Cloud Console-এ API restriction এবং উপযুক্ত application restriction দিন। Production app-এর জন্য server-side proxy/backend বিবেচনা করুন।
-- YouTube ভিডিও YouTube IFrame Player দিয়েই চালানো হয়। ডাউনলোড, direct media extraction বা YouTube player controls/branding সরানো নেই।
-- YouTube-এর homepage/recommendation feed-এর হুবহু কপি নয়: প্রথম স্ক্রিনে `popular` query-র view-count ordered search results দেখানো হয়। YouTube Data API সাধারণ YouTube Home feed-এর ব্যক্তিগত recommendation stream সরবরাহ করে না।
-- YouTube API Services Terms এবং Developer Policies মেনে ব্যবহার করুন: https://developers.google.com/youtube/terms/api-services-terms-of-service
-- YouTube-এর নিজস্ব UI/branding হুবহু নকল করবেন না; Omini-এর নিজস্ব পরিচিতি ও layout রাখুন।
-
-## Build note
-প্রকল্পটি Android Gradle Plugin 8.7.3, Kotlin 2.0.21, JDK 17 এবং compileSdk 35 ব্যবহার করে। Android Studio-তে প্রথমবার খোলার সময় প্রয়োজনীয় Gradle dependencies ইন্টারনেট থেকে ডাউনলোড হবে।
-
-## গান ও মুভি ফিল্টার সম্পর্কে
-- হোমপেজে "গান ও মুভি ফিল্টার" ডিফল্টভাবে চালু থাকে; Settings নয়, হোমপেজ থেকেই চালু/বন্ধ করা যায়।
-- এটি ভিডিওর title ও channel name-এ পরিচিত গান/মুভি-সম্পর্কিত শব্দ খুঁজে ভিডিও লুকায়।
-- YouTube Data API সাধারণ সার্চ ফলাফলে প্রতিটি ভিডিওর জন্য নির্ভুল "এটি গান/মুভি" লেবেল দেয় না। তাই এটি শতভাগ নিশ্চয়তা নয়: কোনো গান/মুভির নাম নিরপেক্ষ হলে বাদ নাও পড়তে পারে, আবার খবর/শিক্ষামূলক ভিডিওর শিরোনামে ওই শব্দ থাকলে ভুল করে লুকাতে পারে।
-- খবর, শিক্ষা, বিজ্ঞান, প্রযুক্তি, খেলাধুলা ও অন্যান্য সাধারণ ভিডিও দেখানোর জন্য ফিল্টারটি বানানো হয়েছে; এটি ইসলামিক/ধর্মীয় বিষয়কে আলাদা করে বাদ দেয় না।
-
-
-## উন্নত গান/মুভি কনটেন্ট ফিল্টার
-ফিল্টার চালু থাকলে Omini:
-- YouTube category ID `10` (Music) এবং `30` (Movies) সরাসরি বাদ দেয়।
-- ভিডিওর title, description, tags এবং channel name একসঙ্গে পরীক্ষা করে।
-- "official music video", "full song", "full movie", "trailer", "গান", "মুভি", "সিনেমা" ইত্যাদি বাংলা/ইংরেজি শব্দ ও phrase দেখে স্কোর নির্ধারণ করে।
-- খবর, ব্যাখ্যামূলক ভিডিও, শিক্ষা, বিজ্ঞান, প্রযুক্তি, ইসলামিক আলোচনা ও documentary-র মতো তথ্যভিত্তিক কনটেন্টকে অকারণে বাদ না দেওয়ার চেষ্টা করে।
-- সার্চে সর্বোচ্চ ৫০টি ফলাফল নেয়, তারপর বিস্তারিত category/tags আনতে YouTube `videos.list` ব্যবহার করে।
-
-### ফিল্টারের সীমাবদ্ধতা
-YouTube API কোনো ভিডিওর জন্য "এটি গান/মুভি" এমন সর্বজনীন ও নির্ভুল classification দেয় না। তাই এটি নিয়মভিত্তিক বহু-সংকেত ফিল্টার, AI-ভিত্তিক নিশ্চয়তা নয়। কোনো মিউজিক ভিডিওর title/description/tags-এ এসব সংকেত না থাকলে সেটি বাদ নাও পড়তে পারে। আবার কোনো সংবাদে সিনেমা/গানের প্রসঙ্গ থাকলে ভুলভাবে বাদ পড়ার সম্ভাবনাও আছে। হোমপেজের filter switch দিয়ে ফিল্টার বন্ধ/চালু করা যায়।
+## সীমাবদ্ধতা ও গুরুত্বপূর্ণ কথা
+- YouTube Search API প্রতি request-এ সর্বোচ্চ ৫০টি ফলাফল দেয়। এই অ্যাপ পরবর্তী পেজগুলো ধারাবাহিকভাবে আনে; তবে YouTube API যত পেজ/কোটা দেয় তার বেশি পাওয়া সম্ভব নয়।
+- গান/মুভি ফিল্টার category ID, title, description ও tags-এর শব্দভিত্তিক অনুমান। এটি শতভাগ নির্ভুল classifier নয়।
+- AI API Key field শুধু সংরক্ষণ করে; AI service call এখনো বাস্তবায়িত হয়নি।
+- YouTube playback-এর জন্য ইন্টারনেট ও YouTube-এর embed অনুমতি প্রয়োজন। কিছু ভিডিও embedding বন্ধ রাখলে অ্যাপের মধ্যে চলবে না।
+- API key Android app-এ সম্পূর্ণ গোপন নয়। Google Cloud Console-এ API restriction দিন।
+- YouTube-এর নিজস্ব UI হুবহু কপি করা হয়নি; Omini-এর নিজস্ব ডিজাইন রাখা হয়েছে।
