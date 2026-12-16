@@ -5,14 +5,17 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 
 function load(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }
 const store = (k, v) => localStorage.setItem(k, JSON.stringify(v));
-const S = Object.assign({off:["movie","song","short","edit"],hist:[],subs:[],keys:{},model:"gemini-3.6-flash",pin:null,fails:0,until:0}, load("omini", {}));
+const S = Object.assign({off:["movie","song","short","edit"],hist:[],subs:[],keys:{},block:"",model:"gemini-3.6-flash",pin:null,fails:0,until:0}, load("omini", {}));
 const save = () => store("omini", S);
 let cache = load("omini_cats", {});
 
 let page = "home", stack = [], chip = "all", query = "", cur = null, player = null, unlocked = false, changing = false;
 let view = {key:"", items:[], next:"", hidden:0, msg:"", busy:false}, seq = 0;
 
-const ok = v => v.cats.every(c => !S.off.includes(c));
+const blockLines = () => S.block.split(/[\n,]/).map(x => x.trim().toLowerCase()).filter(x => x.length > 1);
+// Written words are matched directly; the AI also judges the meaning and adds "blocked".
+const wordHit = v => { const t = [v.title, v.ch, v.desc, ...(v.tags || [])].join(" ").toLowerCase(); return blockLines().some(w => t.includes(w)); };
+const ok = v => !v.cats.includes("blocked") && v.cats.every(c => !S.off.includes(c)) && !wordHit(v);
 
 /* ---------- YouTube Data API ---------- */
 async function yt(path, params) {
@@ -56,16 +59,18 @@ function lanes() {
 }
 async function ask(lane, data) {
   let url, headers, body;
+  const labels = [...Object.keys(CATS), ...(S.block ? ["blocked"] : [])];
+  const rules = RULES + (S.block ? ' Also add the label "blocked" to any video that matches, by meaning and in any language or spelling, something in this list written by the parent: ' + JSON.stringify(S.block) : "");
   if (lane.gemini) {
     url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(S.model) + ":generateContent";
     headers = {"Content-Type":"application/json", "x-goog-api-key":lane.key};
-    body = {systemInstruction:{parts:[{text:RULES}]}, contents:[{parts:[{text:JSON.stringify(data)}]}],
-      generationConfig:{responseMimeType:"application/json", responseSchema:{type:"OBJECT", properties:{items:{type:"ARRAY", items:{type:"OBJECT", properties:{id:{type:"STRING"}, cats:{type:"ARRAY", items:{type:"STRING", enum:Object.keys(CATS)}}}, required:["id","cats"]}}}, required:["items"]}}};
+    body = {systemInstruction:{parts:[{text:rules}]}, contents:[{parts:[{text:JSON.stringify(data)}]}],
+      generationConfig:{responseMimeType:"application/json", responseSchema:{type:"OBJECT", properties:{items:{type:"ARRAY", items:{type:"OBJECT", properties:{id:{type:"STRING"}, cats:{type:"ARRAY", items:{type:"STRING", enum:labels}}}, required:["id","cats"]}}}, required:["items"]}}};
   } else {
     url = lane.url;
     headers = {"Content-Type":"application/json", Authorization:"Bearer " + lane.key};
     body = {model:lane.model, response_format:{type:"json_object"}, messages:[
-      {role:"system", content:RULES + ' Reply with JSON only: {"items":[{"id":"...","cats":["..."]}]}'},
+      {role:"system", content:rules + ' Reply with JSON only: {"items":[{"id":"...","cats":["..."]}]}'},
       {role:"user", content:JSON.stringify(data)}]};
   }
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 30000);
@@ -82,12 +87,15 @@ async function ask(lane, data) {
 async function labelChunk(chunk, all, start) {
   const data = chunk.map(v => ({id:v.id, title:v.title, channel:v.ch, description:v.desc.slice(0,200), tags:v.tags.slice(0,8), seconds:v.secs, youtubeCategoryId:v.ytCat}));
   let last = "সব AI সেবা সাময়িক বিরতিতে আছে। এক মিনিট পরে চেষ্টা করুন।";
+  const rules = S.block;
   for (let i = 0; i < all.length; i++) {
     const lane = all[(start + i) % all.length];
     if (cooling[lane.id] > Date.now()) continue;
     try {
-      for (const o of await ask(lane, data)) {
-        const c = Array.isArray(o.cats) ? o.cats.filter(x => Object.hasOwn(CATS, x)) : [];
+      const answer = await ask(lane, data);
+      if (S.block !== rules) return;   // the list changed while waiting
+      for (const o of answer) {
+        const c = Array.isArray(o.cats) ? o.cats.filter(x => x === "blocked" || Object.hasOwn(CATS, x)) : [];
         if (c.length && chunk.some(v => v.id === o.id)) cache[o.id] = c;
       }
       return;
@@ -99,26 +107,30 @@ async function labelChunk(chunk, all, start) {
   }
   throw new Error(last);
 }
-async function classify(list) {
+async function classify(list, onPart = () => {}) {
   const todo = list.filter(v => !cache[v.id]);
   let problem = "";
   if (todo.length) {
     const all = lanes();
     if (!all.length) throw new Error("সেটিংসে অন্তত একটি AI কি দিন। যাচাই ছাড়া কোনো ভিডিও দেখানো হয় না।");
+    const size = Math.max(4, Math.min(8, Math.ceil(todo.length / all.length)));
     const jobs = [];
-    for (let i = 0; i < todo.length; i += 8) jobs.push(labelChunk(todo.slice(i, i + 8), all, turn++));
+    for (let i = 0; i < todo.length; i += size) jobs.push(labelChunk(todo.slice(i, i + size), all, turn++).then(() => onPart(labelled(list))));
+    onPart(labelled(list));
     const failed = (await Promise.allSettled(jobs)).filter(r => r.status === "rejected");
     if (failed.length) problem = "কিছু ভিডিও যাচাই হয়নি, তাই দেখানো হচ্ছে না। " + failed[0].reason.message;
     const keys = Object.keys(cache); for (const k of keys.slice(0, Math.max(0, keys.length - 1500))) delete cache[k];
     store("omini_cats", cache);
   }
-  // Unlabelled videos are left out. Simple rules can only add blocks.
-  const out = list.filter(v => cache[v.id]).map(v => {
+  return {out:labelled(list), problem};
+}
+// Unlabelled videos are left out. Simple rules can only add blocks.
+function labelled(list) {
+  return list.filter(v => cache[v.id]).map(v => {
     const c = new Set(cache[v.id]);
     if ((v.secs && v.secs <= 60) || /#shorts/i.test(v.title)) c.add("short");
     return {...v, cats:[...c]};
   });
-  return {out, problem};
 }
 async function testLanes() {
   const box = $("#test"), all = lanes();
@@ -137,6 +149,7 @@ async function fetchPage(kind, token) {
     const j = await yt("videos", {part:"snippet,contentDetails,statistics,status", chart:"mostPopular", regionCode:"BD", maxResults:25, ...t});
     return [(j.items || []).map(toVideo).filter(v => v.embed), j.nextPageToken || ""];
   }
+  if (kind === "history") return [S.hist, ""];
   if (kind === "subs") {
     const lists = await Promise.all(S.subs.slice(0, 15).map(c => yt("playlistItems", {part:"contentDetails", playlistId:"UU" + c.id.slice(2), maxResults:6}).catch(() => ({items:[]}))));
     return [await details(lists.flatMap(l => (l.items || []).map(i => i.contentDetails.videoId)).slice(0, 50)), ""];
@@ -148,17 +161,20 @@ async function fetchPage(kind, token) {
 const feeds = {};
 async function loadFeed(more) {
   const kind = page, key = kind + "|" + (kind === "search" ? query : kind === "home" ? chip : "");
-  if (!more && feeds[key]) { view = feeds[key]; return render(); }
+  if (!more && kind !== "history" && feeds[key]) { view = feeds[key]; return render(); }
   const mine = ++seq;
   view = more ? view : {key, items:[], next:"", hidden:0, msg:"", busy:false};
   view.busy = true; view.msg = ""; render();
   const target = view;
   try {
     const [raw, next] = await fetchPage(kind, more ? target.next : "");
-    const {out:checked, problem} = await classify(raw);
+    const seen = new Set(target.items.map(v => v.id)), base = target.items.slice();
+    const {out:checked, problem} = await classify(raw, part => {
+      target.items = [...base, ...part.filter(v => !seen.has(v.id))];
+      if (mine === seq) render();
+    });
     target.msg = problem;
-    const seen = new Set(target.items.map(v => v.id));
-    target.items.push(...checked.filter(v => !seen.has(v.id)));
+    target.items = [...base, ...checked.filter(v => !seen.has(v.id))];
     target.hidden += checked.length - checked.filter(ok).length;
     target.next = next; if (!problem) feeds[key] = target;
   } catch (e) { target.msg = e.message === "Failed to fetch" ? "ইন্টারনেট সংযোগ দেখুন।" : e.message; }
@@ -192,6 +208,7 @@ function settingsHtml() {
     + f("k-yt", "YouTube Data API v3", "আবশ্যিক", S.keys.yt || "") + `<h2>AI কি</h2><p class="s">অন্তত একটি দিন। Gemini-র সীমা প্রজেক্ট ধরে, তাই একই প্রজেক্টের একাধিক কি-তে সীমা বাড়ে না।</p>`
     + GM_SLOTS.map(n => f("k-gm" + n, "Gemini কি " + n, n === 1 ? "প্রধান" : "ঐচ্ছিক", S.keys["gm" + n] || "")).join("")
     + OTHERS.map(o => f("k-" + o.id, o.name + " কি", "ঐচ্ছিক", S.keys[o.id] || "") + f("k-" + o.id + "m", o.name + " মডেল", "খালি রাখলে " + o.model, S.keys[o.id + "m"] || "", "text")).join("")
+    + `<h2>কোন ভিডিও আসবে না</h2><div class="box"><label for="block"><b>AI-কে লিখে জানান</b></label><span class="s">প্রতি লাইনে একটি বিষয়, নাম বা চ্যানেল। লিখে "সেভ করুন" চাপুন।</span><textarea class="key" id="block" rows="5" placeholder="প্রেমের নাটক&#10;ভূতের গল্প&#10;প্র্যাংক ভিডিও">${esc(S.block)}</textarea></div>`
     + `<h2>অন্যান্য কি</h2>`
     + f("k-em", "YouTube Embedded API", "ঐচ্ছিক। ভিডিও চালাতে কি লাগে না, তাই ব্যবহার হয় না।", S.keys.em || "")
     + f("k-ep", "YouTube Embedded Player API", "ঐচ্ছিক। ব্যবহার হয় না।", S.keys.ep || "")
@@ -204,7 +221,7 @@ function settingsHtml() {
 function watchHtml() {
   const v = cur, sub = S.subs.some(c => c.id === v.chId);
   const rel = (view.items.length ? view.items : S.hist).filter(x => ok(x) && x.id !== v.id).slice(0, 12);
-  return `<div class="watch"><div><div class="player" id="player"><div id="yt"></div><div class="guard"></div></div><p id="perr" role="alert"></p><h2>${esc(v.title)}</h2><div class="row"><span class="av">${esc(v.ch[0] || "?")}</span><b>${esc(v.ch)}</b><button class="pill ${sub ? "" : "solid"}" data-sub>${sub ? "সাবস্ক্রাইব করা আছে" : "সাবস্ক্রাইব"}</button></div><div class="box"><b>${esc(v.views)}</b><br>${v.cats.map(c => CATS[c]).join(", ")}<br><span class="s">${esc(v.desc)}</span></div></div><div class="side">${rel.map(card).join("")}</div></div>`;
+  return `<div class="watch"><div><div class="player" id="player"><div id="yt"></div><div class="guard"></div></div><p id="perr" role="alert"></p><h2>${esc(v.title)}</h2><div class="row"><span class="av">${esc(v.ch[0] || "?")}</span><b>${esc(v.ch)}</b><button class="pill ${sub ? "" : "solid"}" data-sub>${sub ? "সাবস্ক্রাইব করা আছে" : "সাবস্ক্রাইব"}</button></div><div class="box"><b>${esc(v.views)}</b><br>${v.cats.filter(c => CATS[c]).map(c => CATS[c]).join(", ")}<br><span class="s">${esc(v.desc)}</span></div></div><div class="side">${rel.map(card).join("")}</div></div>`;
 }
 function render() {
   if (page === "watch") return;
@@ -216,7 +233,7 @@ function render() {
   if (page === "search") h = `<h2>"${esc(query)}" এর ফলাফল</h2>` + feedHtml(() => true);
   if (page === "shorts") h = `<h2>শর্টস</h2>` + feedHtml(v => v.cats.includes("short"), "shorts");
   if (page === "subs") h = `<h2>সাবস্ক্রিপশন</h2>` + (S.subs.length ? feedHtml(() => true) : "<p>কোনো চ্যানেল সাবস্ক্রাইব করলে তার ভিডিও এখানে আসবে।</p>");
-  if (page === "history") h = `<h2>দেখার ইতিহাস</h2>` + grid(S.hist.filter(ok), "ভিডিও দেখলে এখানে জমা হবে।");
+  if (page === "history") h = `<h2>দেখার ইতিহাস</h2>` + feedHtml(() => true);
   if (page === "settings") h = unlocked ? settingsHtml() : lockHtml();
   $("#main").innerHTML = h;
 }
@@ -250,7 +267,7 @@ function show(p) {
   if (p !== "settings") { unlocked = false; changing = false; }
   page = p; seq++;
   if (p === "watch") { nav(); $("#main").innerHTML = watchHtml(); startPlayer(cur); }
-  else if (p === "home" || p === "search" || p === "shorts" || (p === "subs" && S.subs.length)) loadFeed(false);
+  else if (p === "history" || p === "home" || p === "search" || p === "shorts" || (p === "subs" && S.subs.length)) loadFeed(false);
   else render();
   scrollTo(0, 0);
 }
@@ -309,6 +326,8 @@ document.addEventListener("click", e => {
   if (!unlocked) return;
   if ("savekeys" in d) {
     for (const k of ["yt","em","ep","rp", ...GM_SLOTS.map(n => "gm" + n), ...OTHERS.flatMap(o => [o.id, o.id + "m"])]) S.keys[k] = $("#k-" + k).value.trim();
+    const block = $("#block").value.trim().slice(0, 2000);
+    if (block !== S.block) { S.block = block; cache = {}; store("omini_cats", cache); }   // judge everything again
     S.model = $("#model").value.trim() || S.model; save(); clearFeeds(); for (const k in cooling) delete cooling[k]; $("#saved").textContent = "সেভ হয়েছে";
   }
   if ("test" in d) testLanes();

@@ -26,7 +26,7 @@ cp -a "$SRC/." .
 git config user.name >/dev/null || git config user.name "$(gh api user -q .login)"
 git config user.email >/dev/null || git config user.email "$(gh api user -q '"\(.id)+\(.login)@users.noreply.github.com"')"
 git add -A
-git diff --cached --quiet || git commit -qm "Omini v3: multiple AI keys with failover, stable signing"
+git diff --cached --quiet || git commit -qm "Omini v4: custom block list, one batch per AI key"
 git push -u origin v2
 
 SHA=$(git rev-parse HEAD)
@@ -41,6 +41,6 @@ done
 gh run watch "$RUN" -R "$REPO" --exit-status || { gh run view "$RUN" -R "$REPO" --log-failed | tail -40; exit 1; }
 
 [ -d "$HOME/storage/downloads" ] || { termux-setup-storage; sleep 8; }
-OUT="$HOME/storage/downloads/Omini-v3-$(date +%H%M%S)"
+OUT="$HOME/storage/downloads/Omini-v4-$(date +%H%M%S)"
 gh run download "$RUN" -R "$REPO" -n Omini-Debug-APK -D "$OUT"
 echo "APK রাখা হয়েছে: Downloads/$(basename "$OUT")/app-debug.apk"
