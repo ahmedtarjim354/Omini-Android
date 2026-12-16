@@ -10,7 +10,7 @@ import android.util.Base64
 import android.view.View
 import android.widget.FrameLayout
 import android.webkit.*
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.biometric.BiometricManager
@@ -76,7 +76,7 @@ data class VideoItem(
 )
 data class SearchPage(val videos: List<VideoItem>, val next: String?)
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     fun enterPlayer() { requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
     fun leavePlayer() { requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     fun authenticateDevice(onSuccess: () -> Unit, onFailure: (String) -> Unit) {
@@ -169,7 +169,7 @@ fun OminiApp() {
                             Spacer(Modifier.width(10.dp))
                             Column { Text("Omini", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White); Text("Discover • Learn • Explore", fontSize = 11.sp, color = Color.LightGray) }
                             Spacer(Modifier.weight(1f))
-                            IconButton(onClick = requestSettings) { Icon(Icons.Default.Settings, "Settings", tint = Color.White) }
+                            IconButton(onClick = { requestSettings() }) { Icon(Icons.Default.Settings, "Settings", tint = Color.White) }
                         }
                         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp), placeholder = { Text("ভিডিও সার্চ করুন") }, singleLine = true,
                             trailingIcon = { IconButton(onClick = { if (query.isNotBlank()) { videos = emptyList(); next = null; scope.launch { load(query.trim()) } } }) { Icon(Icons.Default.Search, null) } })
