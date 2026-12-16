@@ -2,25 +2,27 @@ package com.omini.app
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.net.Uri
 import android.os.Bundle
-import android.webkit.WebChromeClient
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.util.Base64
 import android.view.View
 import android.widget.FrameLayout
-import android.app.Activity
+import android.webkit.*
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -32,419 +34,368 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
-import java.net.URLEncoder
 import java.net.URL
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 
 private const val PREFS = "omini_preferences"
-private const val KEY_API = "youtube_api_key"
-private const val KEY_AI_API = "ai_api_key"
-private const val KEY_SAVED = "saved_video_ids"
-private const val KEY_SEARCHES = "recent_searches"
-private const val KEY_FILTER = "block_music_movies"
+private const val K_YT = "youtube_key"
+private const val K_GEM = "gemini_key"
+private const val K_LOCK_HASH = "settings_password_hash"
+private const val K_LOCK_SALT = "settings_password_salt"
+private const val K_BIO = "settings_biometric"
+private const val K_MUSIC = "filter_music"
+private const val K_MOVIE = "filter_movies"
+private const val K_NONEDU = "filter_non_educational_shorts"
+private const val K_DRAMA = "allow_bangla_drama"
+private const val K_CUSTOM = "custom_filter_rules"
+private const val K_AI = "ai_filter_enabled"
+private const val K_SAVED = "saved_ids"
 
 data class VideoItem(
     val id: String, val title: String, val channel: String, val thumbnail: String,
-    val publishedAt: String = "", val description: String = "",
-    val tags: List<String> = emptyList(), val categoryId: String = ""
+    val description: String = "", val tags: List<String> = emptyList(),
+    val categoryId: String = "", val publishedAt: String = ""
 )
-data class SearchPage(val videos: List<VideoItem>, val nextPageToken: String?)
+data class SearchPage(val videos: List<VideoItem>, val next: String?)
 
 class MainActivity : ComponentActivity() {
-    private var previousOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-    fun enterPlayerOrientation() {
-        previousOrientation = requestedOrientation
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    fun enterPlayer() { requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
+    fun leavePlayer() { requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+    fun authenticateDevice(onSuccess: () -> Unit, onFailure: (String) -> Unit) {
+        val manager = BiometricManager.from(this)
+        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+            onFailure("ফোনে ফিঙ্গারপ্রিন্ট বা Screen Lock সেট করা নেই।")
+            return
+        }
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { onSuccess() }
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { onFailure(errString.toString()) }
+            })
+        prompt.authenticate(BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Omini Settings আনলক")
+            .setSubtitle("ফিঙ্গারপ্রিন্ট অথবা ফোনের Screen Lock ব্যবহার করুন")
+            .setAllowedAuthenticators(authenticators).build())
     }
-    fun leavePlayerOrientation() { requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContent { OminiApp() }
-    }
+    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { OminiApp() } }
 }
 
 @Composable
 fun OminiApp() {
-    val context = LocalContext.current
-    val activity = context as? MainActivity
+    val ctx = LocalContext.current
+    val activity = ctx as? MainActivity
+    val prefs = remember { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
-    val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
-    var apiKey by remember { mutableStateOf(prefs.getString(KEY_API, "") ?: "") }
-    var aiKey by remember { mutableStateOf(prefs.getString(KEY_AI_API, "") ?: "") }
+    var ytKey by remember { mutableStateOf(prefs.getString(K_YT, "") ?: "") }
+    var gemKey by remember { mutableStateOf(prefs.getString(K_GEM, "") ?: "") }
     var query by remember { mutableStateOf("") }
-    var videos by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
-    var nextPageToken by remember { mutableStateOf<String?>(null) }
-    var currentQuery by remember { mutableStateOf("popular") }
-    var currentIsHome by remember { mutableStateOf(true) }
-    var savedIds by remember { mutableStateOf(readStringSet(prefs, KEY_SAVED)) }
-    var recentSearches by remember { mutableStateOf(readStringList(prefs, KEY_SEARCHES)) }
-    var selectedTab by remember { mutableStateOf("Home") }
+    var videos by remember { mutableStateOf(listOf<VideoItem>()) }
+    var next by remember { mutableStateOf<String?>(null) }
+    var activeQuery by remember { mutableStateOf("science technology education") }
     var loading by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("Settings থেকে YouTube API key যোগ করুন।") }
-    var showSettings by remember { mutableStateOf(false) }
-    var blockMusicMovies by remember { mutableStateOf(prefs.getBoolean(KEY_FILTER, true)) }
-    var selectedVideo by remember { mutableStateOf<VideoItem?>(null) }
+    var error by remember { mutableStateOf("Settings থেকে YouTube API key দিন।") }
+    var selected by remember { mutableStateOf<VideoItem?>(null) }
+    var tab by remember { mutableStateOf("Home") }
+    var settingsOpen by remember { mutableStateOf(false) }
+    var settingsGate by remember { mutableStateOf(false) }
+    var gateText by remember { mutableStateOf("") }
+    var gateError by remember { mutableStateOf("") }
+    var firstSetup by remember { mutableStateOf(prefs.getString(K_LOCK_HASH, null) == null) }
+    var saved by remember { mutableStateOf(prefs.getString(K_SAVED, "")!!.split(",").filter { it.isNotBlank() }.toSet()) }
+    var aiEnabled by remember { mutableStateOf(prefs.getBoolean(K_AI, true)) }
+    var blockMusic by remember { mutableStateOf(prefs.getBoolean(K_MUSIC, true)) }
+    var blockMovies by remember { mutableStateOf(prefs.getBoolean(K_MOVIE, true)) }
+    var blockNonEdu by remember { mutableStateOf(prefs.getBoolean(K_NONEDU, true)) }
+    var allowDrama by remember { mutableStateOf(prefs.getBoolean(K_DRAMA, true)) }
+    var customRules by remember { mutableStateOf(prefs.getString(K_CUSTOM, "") ?: "") }
+    var showSetupPassword by remember { mutableStateOf(false) }
 
-    suspend fun loadVideos(searchTerm: String, isHome: Boolean = false, append: Boolean = false) {
-        if (apiKey.isBlank()) { message = "প্রথমে Settings থেকে YouTube Data API key যোগ করুন।"; videos = emptyList(); return }
+    suspend fun load(term: String, pageToken: String? = null) {
+        if (ytKey.isBlank()) { error = "প্রথমে Settings-এ YouTube Data API key যোগ করুন।"; return }
         if (loading || loadingMore) return
-        if (append && nextPageToken == null) return
-        if (append) loadingMore = true else { loading = true; message = ""; nextPageToken = null }
+        if (pageToken == null) loading = true else loadingMore = true
         try {
-            val token = if (append) nextPageToken else null
-            val page = withContext(Dispatchers.IO) { YouTubeApi.search(apiKey.trim(), searchTerm, isHome, token) }
-            val filtered = if (blockMusicMovies) page.videos.filterNot { ContentFilter.isMusicOrMovie(it) } else page.videos
-            videos = if (append) (videos + filtered).distinctBy { it.id } else filtered
-            nextPageToken = page.nextPageToken
-            currentQuery = searchTerm
-            currentIsHome = isHome
-            if (videos.isEmpty()) message = "কোনো ফলাফল পাওয়া যায়নি। অন্য শব্দ দিয়ে সার্চ করুন।"
+            val page = withContext(Dispatchers.IO) { YouTubeApi.search(ytKey, term, pageToken) }
+            val candidates = if (aiEnabled && gemKey.isNotBlank()) {
+                withContext(Dispatchers.IO) { page.videos.map { v -> GeminiFilter.inspect(gemKey, v, blockMusic, blockMovies, blockNonEdu, allowDrama, customRules) } }
+            } else page.videos.map { v -> v to ContentFilter.allow(v, blockMusic, blockMovies, blockNonEdu, allowDrama) }
+            val accepted = candidates.filter { it.second }.map { it.first }
+            videos = if (pageToken == null) accepted.distinctBy { it.id } else (videos + accepted).distinctBy { it.id }
+            next = page.next
+            activeQuery = term
+            error = if (videos.isEmpty()) "এই পেজে অনুমোদিত ভিডিও পাওয়া যায়নি। আরও ফলাফল লোড করুন বা সার্চ বদলান।" else ""
         } catch (e: Exception) {
-            message = "ভিডিও লোড করা যায়নি: ${e.message ?: "Network/API error"}"
-            if (!append) videos = emptyList()
+            error = "ভিডিও লোড হয়নি: ${e.message ?: "Network/API error"}"
         } finally { loading = false; loadingMore = false }
     }
-
-    fun runSearch(term: String) {
-        val clean = term.trim()
-        if (clean.isNotEmpty()) {
-            query = clean
-            recentSearches = (listOf(clean) + recentSearches.filterNot { it.equals(clean, true) }).take(20)
-            prefs.edit().putString(KEY_SEARCHES, recentSearches.joinToString("\n")).apply()
-            selectedTab = "Home"
-            scope.launch { loadVideos(clean) }
-        }
+    fun requestSettings() {
+        gateText = ""; gateError = ""
+        if (prefs.getString(K_LOCK_HASH, null) == null) showSetupPassword = true
+        else settingsGate = true
     }
+    LaunchedEffect(ytKey) { if (ytKey.isNotBlank() && videos.isEmpty()) load("science technology education") }
+    BackHandler(selected != null) { selected = null; activity?.leavePlayer() }
 
-    LaunchedEffect(apiKey) {
-        if (apiKey.isNotBlank() && videos.isEmpty()) loadVideos("popular", true)
-    }
-    BackHandler(enabled = selectedVideo != null) {
-        selectedVideo = null
-        activity?.leavePlayerOrientation()
-    }
-
-    MaterialTheme(colorScheme = lightColorScheme(
-        primary = Color(0xFFB3261E), secondary = Color(0xFF5F6368),
-        background = Color(0xFFF7F7F7), surface = Color.White
-    )) {
-        if (selectedVideo != null) {
-            PlayerScreen(video = selectedVideo!!, onBack = {
-                selectedVideo = null
-                activity?.leavePlayerOrientation()
-            })
+    MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF3985FF), background = Color(0xFF101114), surface = Color(0xFF191B20))) {
+        if (selected != null) {
+            PlayerScreen(selected!!, onBack = { selected = null; activity?.leavePlayer() })
         } else {
             Scaffold(
-                containerColor = Color(0xFFF7F7F7),
+                containerColor = Color(0xFF101114),
                 topBar = {
-                    Column(Modifier.background(Color.White)) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFB3261E)), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(27.dp))
-                            }
+                    Column(Modifier.background(Color(0xFF101114))) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF276EF1)), contentAlignment = Alignment.Center) { Icon(Icons.Default.PlayArrow, null, tint = Color.White) }
                             Spacer(Modifier.width(10.dp))
-                            Column {
-                                Text("Omini", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = Color(0xFF171717))
-                                Text("ভিডিও খুঁজুন ও দেখুন", fontSize = 11.sp, color = Color.Gray)
-                            }
+                            Column { Text("Omini", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White); Text("Discover • Learn • Explore", fontSize = 11.sp, color = Color.LightGray) }
                             Spacer(Modifier.weight(1f))
-                            IconButton(onClick = { showSettings = true }) {
-                                Icon(Icons.Default.Settings, "Settings", tint = Color(0xFF222222))
+                            IconButton(onClick = requestSettings) { Icon(Icons.Default.Settings, "Settings", tint = Color.White) }
+                        }
+                        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp), placeholder = { Text("ভিডিও সার্চ করুন") }, singleLine = true,
+                            trailingIcon = { IconButton(onClick = { if (query.isNotBlank()) { videos = emptyList(); next = null; scope.launch { load(query.trim()) } } }) { Icon(Icons.Default.Search, null) } })
+                        Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("All", "Education", "Technology", "Science", "Drone", "Nature").forEach { c ->
+                                FilterChip(selected = false, onClick = { videos = emptyList(); next = null; scope.launch { load(if (c == "All") "educational technology science" else c) } }, label = { Text(c) })
                             }
                         }
-                        OutlinedTextField(
-                            value = query, onValueChange = { query = it },
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp),
-                            placeholder = { Text("ভিডিও সার্চ করুন") }, singleLine = true,
-                            shape = RoundedCornerShape(28.dp),
-                            trailingIcon = { IconButton(onClick = { runSearch(query) }) { Icon(Icons.Default.Search, "Search") } },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { runSearch(query) })
-                        )
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            listOf("Learning", "News", "Science", "Technology").forEach { chip ->
-                                AssistChip(onClick = { runSearch(chip) }, label = { Text(chip, maxLines = 1) })
-                            }
-                        }
-                        Divider(color = Color(0xFFEAEAEA))
                     }
                 },
                 bottomBar = {
-                    NavigationBar(containerColor = Color.White) {
-                        NavigationBarItem(selected = selectedTab == "Home", onClick = { selectedTab = "Home"; if (videos.isEmpty()) scope.launch { loadVideos("popular", true) } }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("Home") })
-                        NavigationBarItem(selected = selectedTab == "Saved", onClick = { selectedTab = "Saved" }, icon = { Icon(Icons.Default.Bookmark, null) }, label = { Text("Saved") })
-                        NavigationBarItem(selected = selectedTab == "History", onClick = { selectedTab = "History" }, icon = { Icon(Icons.Default.History, null) }, label = { Text("History") })
+                    NavigationBar(containerColor = Color(0xFF191B20)) {
+                        listOf("Home", "Saved").forEach { name ->
+                            NavigationBarItem(selected = tab == name, onClick = { tab = name }, icon = { Icon(if (name == "Home") Icons.Default.Home else Icons.Default.Bookmark, null) }, label = { Text(name) })
+                        }
                     }
                 }
             ) { padding ->
-                val visibleVideos = if (selectedTab == "Saved") videos.filter { savedIds.contains(it.id) } else videos
+                val shown = if (tab == "Saved") videos.filter { saved.contains(it.id) } else videos
                 Column(Modifier.padding(padding).fillMaxSize()) {
-                    if (selectedTab == "History") {
-                        Text("সাম্প্রতিক সার্চ", Modifier.padding(16.dp), fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                        recentSearches.forEach { term ->
-                            ListItem(headlineContent = { Text(term) }, leadingContent = { Icon(Icons.Default.History, null) },
-                                modifier = Modifier.clickable { runSearch(term) })
-                        }
-                        if (recentSearches.isEmpty()) Text("এখনো কোনো সার্চ নেই।", Modifier.padding(16.dp), color = Color.Gray)
-                    } else {
-                        if (selectedTab == "Saved") Text("সংরক্ষিত ভিডিও", Modifier.padding(16.dp), fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFFB3261E))
-                        if (message.isNotBlank() && !loading && visibleVideos.isEmpty()) {
-                            Column(Modifier.fillMaxWidth().padding(26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(Icons.Default.OndemandVideo, null, modifier = Modifier.size(46.dp), tint = Color.Gray)
-                                Spacer(Modifier.height(10.dp)); Text(message, color = Color.DarkGray)
-                                if (apiKey.isBlank()) Button(onClick = { showSettings = true }) { Text("Settings খুলুন") }
-                                else OutlinedButton(onClick = { scope.launch { loadVideos(currentQuery, currentIsHome) } }) { Text("আবার চেষ্টা করুন") }
-                            }
-                        }
-                        LazyColumn(contentPadding = PaddingValues(bottom = 12.dp)) {
-                            items(visibleVideos, key = { it.id }) { video ->
-                                VideoRow(video, savedIds.contains(video.id),
-                                    onOpen = { selectedVideo = video; activity?.enterPlayerOrientation() },
-                                    onSave = {
-                                        savedIds = if (savedIds.contains(video.id)) savedIds - video.id else savedIds + video.id
-                                        prefs.edit().putString(KEY_SAVED, savedIds.joinToString(",")).apply()
-                                    })
-                            }
-                            if (selectedTab == "Home" && nextPageToken != null) {
-                                item {
-                                    OutlinedButton(
-                                        onClick = { scope.launch { loadVideos(currentQuery, currentIsHome, true) } },
-                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                        enabled = !loadingMore
-                                    ) {
-                                        if (loadingMore) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                                        else Text("আরও ফলাফল দেখুন")
+                    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (error.isNotBlank() && shown.isEmpty()) Text(error, Modifier.padding(18.dp), color = Color.LightGray)
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 14.dp)) {
+                        items(shown, key = { it.id }) { v ->
+                            Column(Modifier.fillMaxWidth().padding(bottom = 10.dp).background(Color(0xFF191B20))) {
+                                AsyncImage(v.thumbnail, v.title, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clickable { selected = v; activity?.enterPlayer() })
+                                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Top) {
+                                    Icon(Icons.Default.PlayCircle, null, tint = Color(0xFF3985FF), modifier = Modifier.size(34.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f).clickable { selected = v; activity?.enterPlayer() }) {
+                                        Text(v.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(v.channel, color = Color.LightGray, fontSize = 12.sp)
+                                    }
+                                    IconButton(onClick = { saved = if (saved.contains(v.id)) saved - v.id else saved + v.id; prefs.edit().putString(K_SAVED, saved.joinToString(",")).apply() }) {
+                                        Icon(if (saved.contains(v.id)) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, null, tint = Color.White)
                                     }
                                 }
                             }
-                            if (selectedTab == "Saved" && visibleVideos.isEmpty()) item { Text("এখনো কোনো ভিডিও সংরক্ষণ করা হয়নি।", Modifier.padding(20.dp), color = Color.Gray) }
+                        }
+                        if (tab == "Home" && next != null) item {
+                            Button(onClick = { scope.launch { load(activeQuery, next) } }, enabled = !loadingMore, modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+                                if (loadingMore) CircularProgressIndicator(Modifier.size(18.dp)) else Text("আরও ভিডিও লোড করুন")
+                            }
                         }
                     }
                 }
             }
         }
+    }
 
-        if (showSettings) {
-            var draft by remember(apiKey) { mutableStateOf(apiKey) }
-            var aiDraft by remember(aiKey) { mutableStateOf(aiKey) }
-            AlertDialog(
-                onDismissRequest = { showSettings = false },
-                title = { Text("Omini Settings") },
-                text = {
-                    Column(Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("API ও কনটেন্ট সেটিংস", fontWeight = FontWeight.Bold)
-                        Text("YouTube Data API v3 Key", fontWeight = FontWeight.SemiBold)
-                        OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("YouTube API key") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                        Text("AI API Key (ঐচ্ছিক; বর্তমানে AI ফিচার সংযুক্ত নয়)", fontWeight = FontWeight.SemiBold)
-                        OutlinedTextField(value = aiDraft, onValueChange = { aiDraft = it }, modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("AI API key") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                        Divider()
-                        Text("কনটেন্ট ফিল্টার", fontWeight = FontWeight.Bold)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("গান ও মুভি ফিল্টার", fontWeight = FontWeight.SemiBold)
-                                Text("সম্ভাব্য গান/মুভি ফলাফল লুকাবে; শতভাগ নির্ভুল নয়।", fontSize = 12.sp, color = Color.Gray)
-                            }
-                            Switch(checked = blockMusicMovies, onCheckedChange = {
-                                blockMusicMovies = it
-                                prefs.edit().putBoolean(KEY_FILTER, it).apply()
-                                videos = emptyList()
-                                nextPageToken = null
-                                scope.launch { loadVideos(currentQuery, currentIsHome) }
-                            })
-                        }
-                        Text("ভিডিও সার্চের ফলাফল YouTube API-এর কোটা ও উপলব্ধতার ওপর নির্ভর করে।", fontSize = 12.sp, color = Color.Gray)
-                        Text("API key অ্যাপের ভেতরে পুরোপুরি গোপন থাকে না। Google Cloud-এ API restriction দিন।", fontSize = 12.sp, color = Color(0xFF8A4B00))
+    if (showSetupPassword) {
+        var p1 by remember { mutableStateOf("") }; var p2 by remember { mutableStateOf("") }
+        AlertDialog(onDismissRequest = { showSetupPassword = false }, title = { Text("Settings পাসওয়ার্ড তৈরি করুন") },
+            text = { Column { Text("কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিন। ভুলে গেলে ফোনের Screen Lock দিয়ে রিসেট করা যাবে।"); OutlinedTextField(p1, { p1 = it }, label = { Text("নতুন পাসওয়ার্ড") }, visualTransformation = PasswordVisualTransformation()); OutlinedTextField(p2, { p2 = it }, label = { Text("আবার লিখুন") }, visualTransformation = PasswordVisualTransformation()); if (gateError.isNotBlank()) Text(gateError, color = Color.Red) } },
+            confirmButton = { TextButton(onClick = { if (p1.length < 6 || p1 != p2) gateError = "দুটি পাসওয়ার্ড মিলতে হবে এবং কমপক্ষে ৬ অক্ষর হতে হবে।" else { val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }; prefs.edit().putString(K_LOCK_SALT, Base64.encodeToString(salt, Base64.NO_WRAP)).putString(K_LOCK_HASH, Passwords.hash(p1, salt)).putBoolean(K_BIO, true).apply(); firstSetup = false; showSetupPassword = false; settingsOpen = true } }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { showSetupPassword = false }) { Text("Cancel") } })
+    }
+    if (settingsGate) {
+        AlertDialog(onDismissRequest = { settingsGate = false }, title = { Text("Settings আনলক") },
+            text = { Column { OutlinedTextField(gateText, { gateText = it }, label = { Text("পাসওয়ার্ড") }, visualTransformation = PasswordVisualTransformation()); if (gateError.isNotBlank()) Text(gateError, color = Color.Red); TextButton(onClick = { activity?.authenticateDevice({ settingsGate = false; settingsOpen = true }, { gateError = it }) }) { Text("ফিঙ্গারপ্রিন্ট / ফোনের Screen Lock") }; TextButton(onClick = { activity?.authenticateDevice({ showSetupPassword = true; settingsGate = false }, { gateError = "রিসেটের জন্য ফোনের Screen Lock যাচাই প্রয়োজন: $it" }) }) { Text("পাসওয়ার্ড ভুলে গেছি? রিসেট করুন") } } },
+            confirmButton = { TextButton(onClick = { val salt = try { Base64.decode(prefs.getString(K_LOCK_SALT, "") ?: "", Base64.DEFAULT) } catch (_: Exception) { byteArrayOf() }; if (Passwords.hash(gateText, salt) == prefs.getString(K_LOCK_HASH, null)) { settingsGate = false; settingsOpen = true } else gateError = "পাসওয়ার্ড সঠিক নয়।" }) { Text("Unlock") } },
+            dismissButton = { TextButton(onClick = { settingsGate = false }) { Text("Cancel") } })
+    }
+    if (settingsOpen) {
+        var ytd by remember(ytKey) { mutableStateOf(ytKey) }; var gemd by remember(gemKey) { mutableStateOf(gemKey) }
+        AlertDialog(onDismissRequest = { settingsOpen = false }, title = { Text("Omini Settings") },
+            text = { Column(Modifier.heightIn(max = 560.dp)) {
+                androidx.compose.foundation.rememberScrollState().let { state ->
+                    Column(Modifier.fillMaxWidth().verticalScroll(state), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("API Keys", fontWeight = FontWeight.Bold)
+                        OutlinedTextField(ytd, { ytd = it }, label = { Text("YouTube Data API v3 Key") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(gemd, { gemd = it }, label = { Text("Gemini API Key") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                        Text("Gemini ভিডিওর শিরোনাম, বিবরণ, ট্যাগ ও থাম্বনেইল বিশ্লেষণ করবে। পূর্ণ ভিডিওর প্রতিটি ফ্রেম সবসময় বিশ্লেষণ করা হয় না।", fontSize = 12.sp, color = Color.Gray)
+                        Divider(); Text("AI ও কনটেন্ট ফিল্টার", fontWeight = FontWeight.Bold)
+                        SettingSwitch("Gemini AI Filter চালু", aiEnabled) { aiEnabled = it; prefs.edit().putBoolean(K_AI, it).apply() }
+                        SettingSwitch("সব ধরনের গান বাদ", blockMusic) { blockMusic = it; prefs.edit().putBoolean(K_MUSIC, it).apply() }
+                        SettingSwitch("সব দেশের মুভি/সিনেমা বাদ", blockMovies) { blockMovies = it; prefs.edit().putBoolean(K_MOVIE, it).apply() }
+                        SettingSwitch("অশিক্ষামূলক Shorts/Reels বাদ", blockNonEdu) { blockNonEdu = it; prefs.edit().putBoolean(K_NONEDU, it).apply() }
+                        SettingSwitch("বাংলাদেশি নাটক অনুমোদন", allowDrama) { allowDrama = it; prefs.edit().putBoolean(K_DRAMA, it).apply() }
+                        OutlinedTextField(customRules, { customRules = it; prefs.edit().putString(K_CUSTOM, it).apply() }, label = { Text("নিজস্ব AI ফিল্টার নিয়ম (ঐচ্ছিক)") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                        Text("নিরাপত্তা: API key অ্যাপের মধ্যে রাখা হলে তা পুরোপুরি গোপন থাকে না। প্রকাশের আগে backend proxy ও API restriction ব্যবহার করুন।", color = Color(0xFFFFB74D), fontSize = 11.sp)
                     }
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        apiKey = draft.trim(); aiKey = aiDraft.trim()
-                        prefs.edit().putString(KEY_API, apiKey).putString(KEY_AI_API, aiKey).apply()
-                        showSettings = false
-                        if (apiKey.isNotBlank()) { videos = emptyList(); scope.launch { loadVideos("popular", true) } }
-                    }) { Text("Save") }
-                },
-                dismissButton = { TextButton(onClick = { showSettings = false }) { Text("Close") } }
-            )
-        }
+                }
+            } },
+            confirmButton = { TextButton(onClick = { ytKey = ytd.trim(); gemKey = gemd.trim(); prefs.edit().putString(K_YT, ytKey).putString(K_GEM, gemKey).apply(); settingsOpen = false; videos = emptyList(); next = null; scope.launch { load(activeQuery) } }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { settingsOpen = false }) { Text("Close") } })
     }
 }
 
-@Composable
-fun VideoRow(video: VideoItem, isSaved: Boolean, onOpen: () -> Unit, onSave: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 9.dp).background(Color.White)) {
-        AsyncImage(model = video.thumbnail, contentDescription = video.title,
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clickable(onClick = onOpen))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
-            Box(Modifier.size(36.dp).clip(CircleShape).background(Color(0xFFEAEAEA)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.PlayArrow, null, tint = Color.DarkGray)
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f).clickable(onClick = onOpen)) {
-                Text(video.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Color(0xFF171717))
-                Spacer(Modifier.height(4.dp))
-                Text(video.channel, fontSize = 12.sp, color = Color.Gray, maxLines = 1)
-            }
-            IconButton(onClick = onSave, modifier = Modifier.size(36.dp)) {
-                Icon(if (isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, "Save", tint = Color.DarkGray)
-            }
-        }
+@Composable private fun SettingSwitch(label: String, value: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text(label, Modifier.weight(1f), color = Color.White); Switch(value, change) }
+}
+
+private object Passwords {
+    fun hash(password: String, salt: ByteArray): String {
+        if (salt.isEmpty()) return ""
+        val spec = PBEKeySpec(password.toCharArray(), salt, 120000, 256)
+        return try { Base64.encodeToString(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded, Base64.NO_WRAP) } finally { spec.clearPassword() }
     }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun PlayerScreen(video: VideoItem, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var failure by remember(video.id) { mutableStateOf("") }
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    DisposableEffect(video.id) { onDispose { webView?.apply { stopLoading(); loadUrl("about:blank"); removeAllViews(); destroy() }; webView = null } }
     Column(Modifier.fillMaxSize().background(Color.Black)) {
-        Row(Modifier.fillMaxWidth().background(Color(0xFF171717)).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(Color(0xFF111111)), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null, tint = Color.White) }
-            Text("Omini Player", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Omini Player", color = Color.White, fontWeight = FontWeight.Bold)
         }
-        AndroidView(
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    setBackgroundColor(android.graphics.Color.BLACK)
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.mediaPlaybackRequiresUserGesture = true
-                    settings.loadWithOverviewMode = true
-                    settings.useWideViewPort = true
-                    settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                    webChromeClient = object : WebChromeClient() {
-                        private var fullScreenView: View? = null
-                        private var fullScreenCallback: CustomViewCallback? = null
-                        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                            val host = (ctx as? Activity)?.window?.decorView as? FrameLayout
-                            if (view == null || host == null || fullScreenView != null) {
-                                callback?.onCustomViewHidden()
-                                return
-                            }
-                            fullScreenView = view
-                            fullScreenCallback = callback
-                            host.addView(view, FrameLayout.LayoutParams(
-                                FrameLayout.LayoutParams.MATCH_PARENT,
-                                FrameLayout.LayoutParams.MATCH_PARENT
-                            ))
-                            view.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN
-                                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                                or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN)
-                        }
-                        override fun onHideCustomView() {
-                            val host = (ctx as? Activity)?.window?.decorView as? FrameLayout
-                            fullScreenView?.let { host?.removeView(it) }
-                            fullScreenView = null
-                            fullScreenCallback?.onCustomViewHidden()
-                            fullScreenCallback = null
-                        }
+        AndroidView(factory = { c ->
+            WebView(c).apply {
+                webView = this; setBackgroundColor(android.graphics.Color.BLACK)
+                settings.javaScriptEnabled = true; settings.domStorageEnabled = true
+                settings.mediaPlaybackRequiresUserGesture = true; settings.loadsImagesAutomatically = true
+                settings.useWideViewPort = true; settings.loadWithOverviewMode = true
+                webChromeClient = object : WebChromeClient() {
+                    private var custom: View? = null; private var callback: CustomViewCallback? = null
+                    override fun onShowCustomView(view: View?, cb: CustomViewCallback?) {
+                        val host = (c as? android.app.Activity)?.window?.decorView as? FrameLayout
+                        if (view == null || host == null || custom != null) { cb?.onCustomViewHidden(); return }
+                        custom = view; callback = cb; host.addView(view, FrameLayout.LayoutParams(-1, -1))
+                        view.systemUiVisibility = 5894 or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                     }
-                    webViewClient = WebViewClient()
-                    val html = """
-                        <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-                        <style>html,body{margin:0;padding:0;background:#000;width:100%;height:100%;overflow:hidden}iframe{position:absolute;inset:0;width:100%;height:100%;border:0}</style></head>
-                        <body><iframe src="https://www.youtube-nocookie.com/embed/${video.id}?playsinline=0&rel=0" title="YouTube video player" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></body></html>
-                    """.trimIndent()
-                    loadDataWithBaseURL("https://www.youtube-nocookie.com/", html, "text/html", "UTF-8", null)
+                    override fun onHideCustomView() {
+                        val host = (c as? android.app.Activity)?.window?.decorView as? FrameLayout
+                        custom?.let { host?.removeView(it) }; custom = null; callback?.onCustomViewHidden(); callback = null
+                        (c as? android.app.Activity)?.window?.decorView?.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+                    }
                 }
-            },
-            modifier = Modifier.fillMaxWidth().weight(1f)
-        )
-        Text(video.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.padding(14.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(video.channel, color = Color.LightGray, modifier = Modifier.padding(horizontal = 14.dp))
-        Spacer(Modifier.height(12.dp))
+                webViewClient = object : WebViewClient() {
+                    override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) { if (r.isForMainFrame) failure = "প্লেয়ার লোড হয়নি। ইন্টারনেট পরীক্ষা করুন।" }
+                }
+                val html = """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><style>html,body,#player{margin:0;width:100%;height:100%;background:#000;overflow:hidden}#player{position:absolute;inset:0}</style></head><body><div id="player"></div><script src="https://www.youtube.com/iframe_api"></script><script>function onYouTubeIframeAPIReady(){new YT.Player('player',{videoId:'${video.id}',width:'100%',height:'100%',playerVars:{autoplay:1,playsinline:0,controls:1,fs:1,rel:0,enablejsapi:1},events:{onError:function(e){document.title='YT_ERROR_'+e.data;}}});}</script></body></html>"""
+                loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "UTF-8", null)
+            }
+        }, modifier = Modifier.fillMaxWidth().weight(1f))
+        if (failure.isNotBlank()) Text(failure, color = Color.White, modifier = Modifier.padding(12.dp))
+        TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=${video.id}"))) }) { Text("YouTube-এ খুলুন") }
+        Text(video.title, color = Color.White, modifier = Modifier.padding(12.dp), maxLines = 2)
     }
 }
 
-private fun readStringSet(prefs: android.content.SharedPreferences, key: String): Set<String> =
-    (prefs.getString(key, "") ?: "").split(",").filter { it.isNotBlank() }.toSet()
-private fun readStringList(prefs: android.content.SharedPreferences, key: String): List<String> =
-    (prefs.getString(key, "") ?: "").split("\n").filter { it.isNotBlank() }
-
 object ContentFilter {
-    private val musicTerms = listOf("official music video","official audio","lyric video","music video","full song","new song","song","songs","music","lyrics","album","remix","karaoke","concert","গান","গানের","সংগীত","সঙ্গীত","মিউজিক","লিরিক্স","অ্যালবাম","রিমিক্স")
-    private val movieTerms = listOf("full movie","full film","movie trailer","official trailer","web series","feature film","short film","movie","movies","film","cinema","trailer","মুভি","সিনেমা","চলচ্চিত্র","ট্রেলার","ওয়েব সিরিজ","ওয়েব সিরিজ")
-    private fun has(text: String, terms: List<String>): Boolean {
-        val normalized = text.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
-        return terms.any { term -> (" $normalized ").contains(" ${term.lowercase()} ") }
+    private val music = listOf("music video","official audio","official song","full song","lyrics","lyric video","remix","karaoke","album","concert","গান","মিউজিক","সংগীত","সঙ্গীত","লিরিক্স")
+    private val movies = listOf("full movie","movie trailer","official trailer","feature film","cinema","movie","film","মুভি","সিনেমা","চলচ্চিত্র","ট্রেলার")
+    fun allow(v: VideoItem, bm: Boolean, bmov: Boolean, nonEdu: Boolean, drama: Boolean): Boolean {
+        val t = (v.title + " " + v.description + " " + v.tags.joinToString(" ")).lowercase()
+        if (bm && (v.categoryId == "10" || music.any { t.contains(it) })) return false
+        if (bmov && (v.categoryId == "1" || movies.any { t.contains(it) })) return false
+        if (drama && t.contains("bangla natok") || drama && t.contains("বাংলা নাটক")) return true
+        if (nonEdu && listOf("kpop","bts","blackpink","couple edit","romantic edit","dance challenge","funny reels","প্রেমের রিলস").any { t.contains(it) }) return false
+        return true
     }
-    fun isMusicOrMovie(video: VideoItem): Boolean =
-        video.categoryId == "10" || video.categoryId == "30" ||
-            has(video.title, musicTerms) || has(video.description, musicTerms) || has(video.tags.joinToString(" "), musicTerms) ||
-            has(video.title, movieTerms) || has(video.description, movieTerms) || has(video.tags.joinToString(" "), movieTerms)
+}
+
+object GeminiFilter {
+    fun inspect(key: String, v: VideoItem, bm: Boolean, bmov: Boolean, nonEdu: Boolean, drama: Boolean, custom: String): Pair<VideoItem, Boolean> {
+        if (!ContentFilter.allow(v, bm, bmov, nonEdu, drama)) return v to false
+        val prompt = """You are Omini's strict video-content classifier. Return ONLY JSON {"allow":true/false,"reason":"short"}.
+Rules: reject every song/music video, music performance, movie/film/trailer/movie clip. Reject non-educational low-value short/reel content including idol fan edits, K-pop/BTS/BLACKPINK entertainment edits, couple/romance edits, drama clips that are not educational. Allow educational videos from every country, including AI, science, technology, drones, engineering, tutorials, news explainers, nature, agriculture and documentaries. Bangladeshi scripted natok/story entertainment is allowed by user preference, unless it is a song or movie. Do not reject educational content based only on country. Be conservative: if uncertain, reject. Custom user rules: $custom
+Video title: ${v.title}
+Channel: ${v.channel}
+Description: ${v.description.take(1800)}
+Tags: ${v.tags.joinToString(", ")}
+CategoryId: ${v.categoryId}
+"""
+        val imagePart = try {
+            val conn = URL(v.thumbnail).openConnection() as HttpURLConnection
+            conn.connectTimeout = 8000; conn.readTimeout = 8000
+            val bytes = conn.inputStream.use { it.readBytes() }; conn.disconnect()
+            JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", Base64.encodeToString(bytes, Base64.NO_WRAP)))
+        } catch (_: Exception) { null }
+        val parts = JSONArray().put(JSONObject().put("text", prompt))
+        if (imagePart != null) parts.put(imagePart)
+        val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", parts)))
+            .put("generationConfig", JSONObject().put("temperature", 0).put("responseMimeType", "application/json"))
+        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${URLEncoder.encode(key, "UTF-8")}")
+        val conn = url.openConnection() as HttpURLConnection
+        conn.requestMethod = "POST"; conn.doOutput = true; conn.connectTimeout = 20000; conn.readTimeout = 30000
+        conn.setRequestProperty("Content-Type", "application/json")
+        conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        val code = conn.responseCode
+        val response = (if (code in 200..299) conn.inputStream else conn.errorStream).bufferedReader().use { it.readText() }
+        conn.disconnect()
+        if (code !in 200..299) throw IllegalStateException("Gemini API error $code: ${response.take(250)}")
+        val text = JSONObject(response).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
+        return try { v to JSONObject(text.trim().removePrefix("```json").removeSuffix("```").trim()).optBoolean("allow", false) } catch (_: Exception) { v to false }
+    }
 }
 
 object YouTubeApi {
-    fun search(apiKey: String, query: String, home: Boolean, pageToken: String? = null): SearchPage {
+    fun search(key: String, query: String, token: String?): SearchPage {
         val q = URLEncoder.encode(query, "UTF-8")
-        val order = if (home) "viewCount" else "relevance"
-        val token = pageToken?.let { "&pageToken=${URLEncoder.encode(it, "UTF-8")}" } ?: ""
-        val searchUrl = URL("https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=50&safeSearch=moderate&order=$order&q=$q$token&key=${URLEncoder.encode(apiKey, "UTF-8")}")
-        val searchJson = getJson(searchUrl)
-        val items = searchJson.optJSONArray("items") ?: return SearchPage(emptyList(), null)
-        val basic = mutableListOf<VideoItem>()
-        for (i in 0 until items.length()) {
-            val item = items.getJSONObject(i)
-            val id = item.getJSONObject("id").optString("videoId")
-            if (id.isBlank()) continue
-            val snippet = item.getJSONObject("snippet")
-            val thumbs = snippet.optJSONObject("thumbnails")
-            val thumb = thumbs?.optJSONObject("high")?.optString("url")
-                ?: thumbs?.optJSONObject("medium")?.optString("url")
-                ?: thumbs?.optJSONObject("default")?.optString("url") ?: ""
-            basic.add(VideoItem(id, snippet.optString("title"), snippet.optString("channelTitle"), thumb,
-                snippet.optString("publishedAt"), snippet.optString("description")))
+        val page = token?.let { "&pageToken=${URLEncoder.encode(it, "UTF-8")}" } ?: ""
+        val search = get("https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=50&safeSearch=moderate&q=$q$page&key=${URLEncoder.encode(key, "UTF-8")}")
+        val arr = search.optJSONArray("items") ?: return SearchPage(emptyList(), null)
+        val list = mutableListOf<VideoItem>()
+        for (i in 0 until arr.length()) {
+            val it = arr.getJSONObject(i); val id = it.getJSONObject("id").optString("videoId"); if (id.isBlank()) continue
+            val s = it.getJSONObject("snippet"); val thumbs = s.optJSONObject("thumbnails")
+            val thumb = thumbs?.optJSONObject("high")?.optString("url") ?: thumbs?.optJSONObject("medium")?.optString("url") ?: ""
+            list.add(VideoItem(id, s.optString("title"), s.optString("channelTitle"), thumb, s.optString("description"), publishedAt = s.optString("publishedAt")))
         }
-        if (basic.isEmpty()) return SearchPage(emptyList(), searchJson.optString("nextPageToken").takeIf { it.isNotBlank() })
-        val ids = basic.joinToString(",") { it.id }
-        val detailUrl = URL("https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${URLEncoder.encode(ids, "UTF-8")}&key=${URLEncoder.encode(apiKey, "UTF-8")}")
-        val details = getJson(detailUrl).optJSONArray("items")
-        val detailMap = HashMap<String, VideoItem>()
+        if (list.isEmpty()) return SearchPage(emptyList(), search.optString("nextPageToken").takeIf { it.isNotBlank() })
+        val ids = URLEncoder.encode(list.joinToString(",") { it.id }, "UTF-8")
+        val details = get("https://www.googleapis.com/youtube/v3/videos?part=snippet&id=$ids&key=${URLEncoder.encode(key, "UTF-8")}").optJSONArray("items")
+        val map = mutableMapOf<String, VideoItem>()
         if (details != null) for (i in 0 until details.length()) {
-            val item = details.getJSONObject(i); val snippet = item.getJSONObject("snippet")
-            val tags = mutableListOf<String>(); val tagArray = snippet.optJSONArray("tags")
-            if (tagArray != null) for (j in 0 until tagArray.length()) tags.add(tagArray.optString(j))
-            val id = item.optString("id")
-            detailMap[id] = VideoItem(id, snippet.optString("title"), snippet.optString("channelTitle"), "",
-                description = snippet.optString("description"), tags = tags, categoryId = snippet.optString("categoryId"))
+            val o = details.getJSONObject(i); val s = o.getJSONObject("snippet"); val tags = mutableListOf<String>()
+            s.optJSONArray("tags")?.let { a -> for (j in 0 until a.length()) tags.add(a.optString(j)) }
+            map[o.optString("id")] = VideoItem(o.optString("id"), s.optString("title"), s.optString("channelTitle"), "", s.optString("description"), tags, s.optString("categoryId"))
         }
-        val enriched = basic.map { base ->
-            val detail = detailMap[base.id]
-            if (detail == null) base else base.copy(description = detail.description, tags = detail.tags, categoryId = detail.categoryId)
-        }
-        return SearchPage(enriched, searchJson.optString("nextPageToken").takeIf { it.isNotBlank() })
+        return SearchPage(list.map { b -> map[b.id]?.let { b.copy(description = it.description, tags = it.tags, categoryId = it.categoryId) } ?: b }, search.optString("nextPageToken").takeIf { it.isNotBlank() })
     }
-
-    private fun getJson(url: URL): JSONObject {
-        val connection = (url.openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 20000; readTimeout = 20000 }
+    private fun get(url: String): JSONObject {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 20000; c.readTimeout = 20000
         try {
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val code = c.responseCode; val stream = if (code in 200..299) c.inputStream else c.errorStream
             val body = stream.bufferedReader().use { it.readText() }
-            if (code !in 200..299) {
-                val reason = try { JSONObject(body).getJSONObject("error").getString("message") } catch (_: Exception) { "HTTP $code" }
-                throw IllegalStateException(reason)
-            }
+            if (code !in 200..299) throw IllegalStateException(try { JSONObject(body).getJSONObject("error").getString("message") } catch (_: Exception) { "HTTP $code" })
             return JSONObject(body)
-        } finally { connection.disconnect() }
+        } finally { c.disconnect() }
     }
 }

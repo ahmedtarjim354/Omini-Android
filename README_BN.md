@@ -1,28 +1,24 @@
-# Omini Android App — আপডেটেড সোর্স
+# Omini Android
 
-## এই সংস্করণে পরিবর্তন
-- সার্চ বক্স হোমপেজেই স্থায়ীভাবে রাখা হয়েছে; আলাদা সার্চ পেজ খোলে না।
-- YouTube Data API থেকে প্রতি পেজে সর্বোচ্চ ৫০টি ফলাফল আনা হয়। `আরও ফলাফল দেখুন` চাপলে পরের পেজ আনা হয়; API-এর `nextPageToken` শেষ হলে আর পেজ থাকবে না।
-- গান/মুভি ফিল্টার Settings-এর ভেতরে রাখা হয়েছে।
-- Settings-এ YouTube API Key, ঐচ্ছিক AI API Key ফিল্ড এবং গান/মুভি ফিল্টার আছে। AI API Key ফিল্ডটি সংরক্ষণ করে, কিন্তু এই সংস্করণে AI ফিচারের সঙ্গে সংযুক্ত নয়।
-- ভিডিও প্লেয়ার WebView-এর বদলে YouTube-এর অনুমোদিত IFrame embed ব্যবহার করে; ল্যান্ডস্কেপ মোডে খোলে এবং YouTube player-এর fullscreen custom view সমর্থনের ব্যবস্থা যোগ করা হয়েছে।
-- Omini-এর নিজস্ব launcher icon যোগ করা হয়েছে।
-- Saved videos এবং search history রাখা হয়েছে।
+## ফিচার
+- YouTube Data API v3 দিয়ে সার্চ; প্রতি পেজে সর্বোচ্চ ৫০টি ফলাফল এবং `nextPageToken` দিয়ে পরবর্তী পেজ লোড। API quota/availability অনুযায়ী ফলাফল সীমাবদ্ধ।
+- এক কলামে পূর্ণ-প্রস্থ 16:9 থাম্বনেইলসহ ভিডিও ফিড।
+- YouTube IFrame Player API-ভিত্তিক প্লেয়ার, ফুলস্ক্রিন WebChromeClient এবং YouTube-এ খোলার fallback। Embedding বন্ধ থাকলে ভিডিও অ্যাপের মধ্যে চলবে না।
+- Settings প্রথমবার পাসওয়ার্ড দিয়ে সুরক্ষিত; পরবর্তীবার পাসওয়ার্ড অথবা Android Biometric/Device Credential দিয়ে আনলক। পাসওয়ার্ড ভুলে গেলে ডিভাইসের বায়োমেট্রিক/স্ক্রিন-লক যাচাইয়ের পর নতুন পাসওয়ার্ড সেট করা যায়।
+- Gemini API দিয়ে ভিডিওর metadata ও thumbnail image-ভিত্তিক কনটেন্ট শ্রেণিবিন্যাস; গান, মুভি এবং অশিক্ষামূলক short/reel বাদ দেওয়ার নিয়ম। বাংলাদেশের নাটক অনুমোদনের পছন্দ রয়েছে।
+
+## সেটআপ
+1. Google Cloud Console-এ YouTube Data API v3 চালু করে API key তৈরি করুন।
+2. Google AI Studio থেকে Gemini API key তৈরি করুন (Gemini filter ব্যবহার করতে চাইলে)।
+3. APK চালিয়ে Settings খুলুন। প্রথমবার Settings password তৈরি করুন, তারপর API key-গুলো দিন।
+4. Gemini filter চালু রাখতে Gemini key দিন। Gemini key না থাকলে local keyword/category filter কাজ করবে।
+
+## গুরুত্বপূর্ণ সীমাবদ্ধতা
+- YouTube Search API প্রতি অনুরোধে সর্বোচ্চ ৫০টি ফলাফল দেয়। অ্যাপ `nextPageToken` থাকলে পরবর্তী পেজ আনে; এটি অসীম ফলাফল বা সীমাহীন quota নয়। YouTube quota শেষ হলে আর ফলাফল আসবে না।
+- Gemini এখানে title, description, tags এবং thumbnail দেখে অনুমান করে; পুরো ভিডিওর সব frame/audio বিশ্লেষণ করে না। ভুল শ্রেণিবিন্যাস হতে পারে। Gemini অনুরোধে অতিরিক্ত latency ও API usage/cost হতে পারে।
+- YouTube ভিডিওর owner embedding বন্ধ করে রাখলে বা YouTube restriction থাকলে embedded player চলবে না। তখন YouTube app/browser fallback ব্যবহার করুন। কোনো কোডই এসব restriction bypass করতে পারে না।
+- API key APK-তে রাখা নিরাপদ নয়; production-এ নিজের backend proxy এবং Google Cloud API restrictions ব্যবহার করুন।
+- পাসওয়ার্ড PBKDF2-HMAC-SHA256 দিয়ে salted hash আকারে রাখা হয়। Forgot password flow Android biometric/device credential যাচাই চায়; ফোনে সেটি কনফিগার না থাকলে reset হবে না।
 
 ## Build
-Android Studio-তে `Omini` ফোল্ডার খুলুন। JDK 17, Android SDK 35 এবং Gradle plugin dependencies প্রয়োজন।
-
-## API Key
-1. https://console.cloud.google.com/
-2. একটি project তৈরি/নির্বাচন করুন।
-3. YouTube Data API v3 enable করুন।
-4. Credentials থেকে API key তৈরি করুন।
-5. Omini → Settings-এ key বসিয়ে Save করুন।
-
-## সীমাবদ্ধতা ও গুরুত্বপূর্ণ কথা
-- YouTube Search API প্রতি request-এ সর্বোচ্চ ৫০টি ফলাফল দেয়। এই অ্যাপ পরবর্তী পেজগুলো ধারাবাহিকভাবে আনে; তবে YouTube API যত পেজ/কোটা দেয় তার বেশি পাওয়া সম্ভব নয়।
-- গান/মুভি ফিল্টার category ID, title, description ও tags-এর শব্দভিত্তিক অনুমান। এটি শতভাগ নির্ভুল classifier নয়।
-- AI API Key field শুধু সংরক্ষণ করে; AI service call এখনো বাস্তবায়িত হয়নি।
-- YouTube playback-এর জন্য ইন্টারনেট ও YouTube-এর embed অনুমতি প্রয়োজন। কিছু ভিডিও embedding বন্ধ রাখলে অ্যাপের মধ্যে চলবে না।
-- API key Android app-এ সম্পূর্ণ গোপন নয়। Google Cloud Console-এ API restriction দিন।
-- YouTube-এর নিজস্ব UI হুবহু কপি করা হয়নি; Omini-এর নিজস্ব ডিজাইন রাখা হয়েছে।
+GitHub Actions-এ JDK 17, Android SDK 35 এবং Gradle 8.9 দিয়ে `gradle assembleDebug` চালান। এই সোর্স এখানে Android device-এ install করে end-to-end playback test করা হয়নি; APK বানিয়ে বাস্তব ফোনে embedding-অনুমোদিত একটি public ভিডিও দিয়ে পরীক্ষা করতে হবে।
