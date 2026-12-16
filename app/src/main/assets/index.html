@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline'; img-src https://i.ytimg.com data:; frame-src https://www.youtube.com; connect-src https://www.googleapis.com https://generativelanguage.googleapis.com">
+<title>Omini</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+ <button class="icon" id="menu" aria-label="মেনু"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+ <button class="logo" data-go="home"><i></i><span>Omini</span></button>
+ <form id="sf"><input id="q" placeholder="খুঁজুন" aria-label="খুঁজুন" enterkeyhint="search"><button aria-label="সার্চ"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></button></form>
+</header>
+<div class="wrap"><nav id="nav"></nav><main id="main" aria-live="polite"></main></div>
+<script src="app.js"></script>
+</body>
+</html>
