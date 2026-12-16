@@ -29,6 +29,12 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Restore signing key
+        env:
+          KEYSTORE: ${{ secrets.OMINI_KEYSTORE }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then echo "$KEYSTORE" | base64 -d > app/omini.p12; fi
+
       - name: Build Debug APK
         run: gradle assembleDebug
 

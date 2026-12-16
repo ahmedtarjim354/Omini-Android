@@ -1,4 +1,4 @@
-# Omini v2
+# Omini v3
 
 ## APK বানানো (Termux)
 আগে জিপ ফাইলটি Downloads ফোল্ডারে রাখুন।
@@ -6,23 +6,24 @@
 ```bash
 pkg install -y unzip
 termux-setup-storage
-cd ~ && unzip -o ~/storage/downloads/Omini-Android-v2.zip
-bash ~/Omini-Android-v2/upload.sh
+cd ~ && unzip -o ~/storage/downloads/Omini-Android-v3.zip
+bash ~/Omini-Android-v3/upload.sh
 ```
 
 `gh auth login` চাইলে: GitHub.com > SSH > আপনার SSH key > ব্রাউজারে লগইন।
 APK তৈরি হয় GitHub Actions-এ, ফোনে নয়।
 
 ## ইনস্টল
-পুরোনো Omini থাকলে আগে আনইনস্টল করুন (প্রতি বিল্ডে সাইনিং কি আলাদা হয়)।
-আনইনস্টল করলে PIN, কি আর সেটিংস মুছে যায়।
+এবার একবার পুরোনো Omini আনইনস্টল করুন। এরপরের আপডেট সরাসরি ওপরে ইনস্টল হবে।
+সাইনিং কি থাকে Termux-এর ~/.omini-keystore ফোল্ডারে ও GitHub secret-এ; ফোল্ডারটি মুছবেন না।
 
 ## প্রথমবার
 1. অ্যাপ খুলেই PIN তৈরি করুন।
-2. YouTube Data API v3 কি ও Gemini কি দিয়ে সেভ করুন।
+2. YouTube কি ও অন্তত একটি AI কি দিয়ে সেভ করুন, তারপর "AI কি পরীক্ষা" চাপুন।
 3. কী কী দেখাবে বেছে নিন। শুরুতে মুভি, গান, শর্টস ও এডিট বন্ধ।
 
 ## সীমাবদ্ধতা
+- Groq, OpenRouter ও Mistral-এর ফ্রি মডেলের বিচার Gemini থেকে আলাদা হতে পারে, আর ভিডিওর তথ্য তাদের কাছেও যায়।
 - Gemini শিরোনাম, বিবরণ, ট্যাগ ও দৈর্ঘ্য দেখে বিচার করে, পুরো ভিডিও দেখে না। ভুল হতে পারে।
 - Gemini যাচাই করতে না পারলে ভিডিও দেখানো হয় না।
 - অ্যাপের ডেটা মুছলে বা আনইনস্টল করলে PIN-ও মুছে যায়।
