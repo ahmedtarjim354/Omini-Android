@@ -1,24 +1,44 @@
-# Omini Android
+# Omini Android — Source Project
 
-## ফিচার
-- YouTube Data API v3 দিয়ে সার্চ; প্রতি পেজে সর্বোচ্চ ৫০টি ফলাফল এবং `nextPageToken` দিয়ে পরবর্তী পেজ লোড। API quota/availability অনুযায়ী ফলাফল সীমাবদ্ধ।
-- এক কলামে পূর্ণ-প্রস্থ 16:9 থাম্বনেইলসহ ভিডিও ফিড।
-- YouTube IFrame Player API-ভিত্তিক প্লেয়ার, ফুলস্ক্রিন WebChromeClient এবং YouTube-এ খোলার fallback। Embedding বন্ধ থাকলে ভিডিও অ্যাপের মধ্যে চলবে না।
-- Settings প্রথমবার পাসওয়ার্ড দিয়ে সুরক্ষিত; পরবর্তীবার পাসওয়ার্ড অথবা Android Biometric/Device Credential দিয়ে আনলক। পাসওয়ার্ড ভুলে গেলে ডিভাইসের বায়োমেট্রিক/স্ক্রিন-লক যাচাইয়ের পর নতুন পাসওয়ার্ড সেট করা যায়।
-- Gemini API দিয়ে ভিডিওর metadata ও thumbnail image-ভিত্তিক কনটেন্ট শ্রেণিবিন্যাস; গান, মুভি এবং অশিক্ষামূলক short/reel বাদ দেওয়ার নিয়ম। বাংলাদেশের নাটক অনুমোদনের পছন্দ রয়েছে।
-
-## সেটআপ
-1. Google Cloud Console-এ YouTube Data API v3 চালু করে API key তৈরি করুন।
-2. Google AI Studio থেকে Gemini API key তৈরি করুন (Gemini filter ব্যবহার করতে চাইলে)।
-3. APK চালিয়ে Settings খুলুন। প্রথমবার Settings password তৈরি করুন, তারপর API key-গুলো দিন।
-4. Gemini filter চালু রাখতে Gemini key দিন। Gemini key না থাকলে local keyword/category filter কাজ করবে।
-
-## গুরুত্বপূর্ণ সীমাবদ্ধতা
-- YouTube Search API প্রতি অনুরোধে সর্বোচ্চ ৫০টি ফলাফল দেয়। অ্যাপ `nextPageToken` থাকলে পরবর্তী পেজ আনে; এটি অসীম ফলাফল বা সীমাহীন quota নয়। YouTube quota শেষ হলে আর ফলাফল আসবে না।
-- Gemini এখানে title, description, tags এবং thumbnail দেখে অনুমান করে; পুরো ভিডিওর সব frame/audio বিশ্লেষণ করে না। ভুল শ্রেণিবিন্যাস হতে পারে। Gemini অনুরোধে অতিরিক্ত latency ও API usage/cost হতে পারে।
-- YouTube ভিডিওর owner embedding বন্ধ করে রাখলে বা YouTube restriction থাকলে embedded player চলবে না। তখন YouTube app/browser fallback ব্যবহার করুন। কোনো কোডই এসব restriction bypass করতে পারে না।
-- API key APK-তে রাখা নিরাপদ নয়; production-এ নিজের backend proxy এবং Google Cloud API restrictions ব্যবহার করুন।
-- পাসওয়ার্ড PBKDF2-HMAC-SHA256 দিয়ে salted hash আকারে রাখা হয়। Forgot password flow Android biometric/device credential যাচাই চায়; ফোনে সেটি কনফিগার না থাকলে reset হবে না।
+## কী আছে
+- Jetpack Compose Android app
+- YouTube Data API v3 search (৫০টি ফলাফল/পেজ, nextPageToken pagination)
+- YouTube IFrame Player API ভিত্তিক WebView playback
+- YouTube Base URL ও IFrame API URL Settings
+- Gemini metadata classification filter
+- Local keyword fallback filter
+- Settings PIN lock
+- Filter toggles
+- YouTube external fallback button
+- GitHub Actions APK build workflow
+- iPhone presentation mockup আলাদা HTML ফাইলে (`presentation/iphone_mockup.html`), APK-তে অন্তর্ভুক্ত নয়
 
 ## Build
-GitHub Actions-এ JDK 17, Android SDK 35 এবং Gradle 8.9 দিয়ে `gradle assembleDebug` চালান। এই সোর্স এখানে Android device-এ install করে end-to-end playback test করা হয়নি; APK বানিয়ে বাস্তব ফোনে embedding-অনুমোদিত একটি public ভিডিও দিয়ে পরীক্ষা করতে হবে।
+প্রয়োজন: JDK 17, Android SDK 35, Gradle 8.9
+
+```bash
+gradle assembleDebug
+```
+
+APK:
+`app/build/outputs/apk/debug/app-debug.apk`
+
+## GitHub Actions
+`.github/workflows/android-build.yml` workflow চালু করে `Omini-Debug-APK` artifact ডাউনলোড করুন।
+
+## API Settings
+1. YouTube Data API v3 key
+2. YouTube Base URL: `https://www.youtube.com`
+3. YouTube IFrame API URL: `https://www.youtube.com/iframe_api`
+4. Gemini API key
+
+YouTube IFrame Player API-এর জন্য আলাদা API key প্রয়োজন হয় না। Data API key এবং Gemini key আলাদা।
+
+## গুরুত্বপূর্ণ সীমাবদ্ধতা ও বাস্তবতা
+- YouTube-এর embed-disabled/private/age/region restricted ভিডিও অ্যাপের WebView-তে নাও চলতে পারে। সে ক্ষেত্রে YouTube-এ খোলার fallback দেওয়া আছে; কোনো restriction bypass করা হয় না।
+- Gemini ফিল্টার ভিডিওর metadata (title/channel/description) দেখে সিদ্ধান্ত নেয়; এটি সম্পূর্ণ ভিডিওর audio/frame পরীক্ষা করে না।
+- Gemini-কে একেকটি ভিডিওর জন্য আলাদা request করা হয়েছে; ৫০টি ফলাফলে ধীরগতি ও API খরচ হতে পারে।
+- API keys APK-তে সংরক্ষিত হলে সেগুলো reverse engineering করে বের করা সম্ভব। Production ব্যবহারে backend proxy, quota restriction ও key rotation ব্যবহার করুন।
+- PIN SHA-256 hash হিসেবে local preferences-এ রাখা হয়; এটি enterprise-grade authentication নয়।
+- এই source project এখানে তৈরি হয়েছে; বাস্তব Android device-এ playback ও সব API key দিয়ে end-to-end test করা হয়নি।
+- Thumbnail URL data model-এ রাখা আছে; বর্তমান basic UI-তে remote image renderer যোগ করা হয়নি। Thumbnail দেখানোর জন্য পরবর্তী উন্নয়নে Coil/Glide যুক্ত করতে হবে।
