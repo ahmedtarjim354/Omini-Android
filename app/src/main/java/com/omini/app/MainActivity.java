@@ -1,6 +1,7 @@
 package com.omini.app;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.graphics.Color;
 import android.os.Bundle;
@@ -14,6 +15,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.Toast;
 import java.io.IOException;
 
 public class MainActivity extends Activity {
@@ -66,7 +68,11 @@ public class MainActivity extends Activity {
             // Nothing may leave the app: YouTube links inside the player are blocked.
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                if (HOST.equals(request.getUrl().getHost())) return false;
+                if (HOST.equals(request.getUrl().getHost())) {
+                    if (!"/open-youtube".equals(request.getUrl().getPath())) return false;
+                    if (request.isForMainFrame()) openYouTube();
+                    return true;
+                }
                 String path = request.getUrl().getPath();
                 return request.isForMainFrame() || path == null || !path.startsWith("/embed/");
             }
@@ -88,6 +94,12 @@ public class MainActivity extends Activity {
         });
 
         web.loadUrl("https://" + HOST + "/");
+    }
+
+    private void openYouTube() {
+        Intent app = getPackageManager().getLaunchIntentForPackage("com.google.android.youtube");
+        if (app != null) startActivity(app);
+        else Toast.makeText(this, "ফোনে YouTube অ্যাপ পাওয়া যায়নি", Toast.LENGTH_LONG).show();
     }
 
     private void leaveFullscreen() {

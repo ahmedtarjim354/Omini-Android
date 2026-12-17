@@ -5,7 +5,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 
 function load(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }
 const store = (k, v) => localStorage.setItem(k, JSON.stringify(v));
-const S = Object.assign({off:["movie","song","short","edit"],hist:[],subs:[],keys:{},block:"",model:"gemini-3.6-flash",pin:null,fails:0,until:0}, load("omini", {}));
+const S = Object.assign({off:["movie","song","short","edit"],hist:[],subs:[],keys:{},block:"",ytLock:true,model:"gemini-3.6-flash",pin:null,fails:0,until:0}, load("omini", {}));
 const save = () => store("omini", S);
 let cache = load("omini_cats", {});
 
@@ -193,14 +193,14 @@ function feedHtml(filter, cls) {
     + grid(a, view.busy || view.msg ? "" : "দেখানোর মতো কোনো ভিডিও নেই।", cls)
     + (view.next && !view.busy ? `<div class="row"><button class="pill" data-more>আরও দেখুন</button></div>` : "");
 }
-const icons = {home:"M3 11 12 4l9 7v9h-6v-6H9v6H3z",shorts:"M7 3h10v18H7zM10 9l5 3-5 3z",subs:"M4 8h16v12H4zM7 4h10M10 11l5 3-5 3z",history:"M12 7v5l3 2M4 12a8 8 0 1 0 3-6L4 8M4 3v5h5",settings:"M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4"};
-const labels = {home:"হোম",shorts:"শর্টস",subs:"সাবস্ক্রিপশন",history:"ইতিহাস",settings:"সেটিংস"};
+const icons = {home:"M3 11 12 4l9 7v9h-6v-6H9v6H3z",shorts:"M7 3h10v18H7zM10 9l5 3-5 3z",subs:"M4 8h16v12H4zM7 4h10M10 11l5 3-5 3z",history:"M12 7v5l3 2M4 12a8 8 0 1 0 3-6L4 8M4 3v5h5",youtube:"M3 6h18v12H3zM10 9l5 3-5 3z",settings:"M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4"};
+const labels = {home:"হোম",shorts:"শর্টস",subs:"সাবস্ক্রিপশন",history:"ইতিহাস",youtube:"YouTube",settings:"সেটিংস"};
 function nav() {
   $("#nav").innerHTML = Object.keys(labels).filter(k => k !== "shorts" || !S.off.includes("short")).map(k => `<button data-go="${k}" ${page === k ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24"><path d="${icons[k]}"/></svg>${labels[k]}</button>`).join("");
 }
-function lockHtml() {
+function lockHtml(why = "সেটিংস লক করা আছে।") {
   const first = !S.pin || changing;
-  return `<form class="set" id="lock"><h2>${first ? "নতুন PIN তৈরি করুন" : "PIN দিন"}</h2><p class="s">${first ? "৪ থেকে ৮ সংখ্যা। ভুলে গেলে অ্যাপের ডেটা মুছতে হবে।" : "সেটিংস লক করা আছে।"}</p><input class="field" id="p1" type="password" inputmode="numeric" maxlength="8" aria-label="PIN">${first ? `<input class="field" id="p2" type="password" inputmode="numeric" maxlength="8" placeholder="PIN আবার লিখুন" aria-label="PIN আবার">` : ""}<p id="err" role="alert"></p><button class="pill solid">${first ? "তৈরি করুন" : "আনলক"}</button></form>`;
+  return `<form class="set" id="lock"><h2>${first ? "নতুন PIN তৈরি করুন" : "PIN দিন"}</h2><p class="s">${first ? "৪ থেকে ৮ সংখ্যা। ভুলে গেলে অ্যাপের ডেটা মুছতে হবে।" : why}</p><input class="field" id="p1" type="password" inputmode="numeric" maxlength="8" aria-label="PIN">${first ? `<input class="field" id="p2" type="password" inputmode="numeric" maxlength="8" placeholder="PIN আবার লিখুন" aria-label="PIN আবার">` : ""}<p id="err" role="alert"></p><button class="pill solid">${first ? "তৈরি করুন" : "আনলক"}</button></form>`;
 }
 function settingsHtml() {
   const f = (id, label, hint, value, type = "password") => `<div class="box"><label for="${id}"><b>${label}</b></label><span class="s">${hint}</span><input class="key" id="${id}" type="${type}" value="${esc(value)}" autocomplete="off"></div>`;
@@ -216,6 +216,7 @@ function settingsHtml() {
     + f("model", "Gemini মডেল", "মডেল বন্ধ হয়ে গেলে নতুন নাম লিখুন।", S.model, "text")
     + `<div class="row"><button class="pill solid" data-savekeys>সেভ করুন</button><button class="pill" data-test>AI কি পরীক্ষা</button><span id="saved" role="status"></span></div><p id="test" class="s" role="status"></p><h2>কী কী দেখাবে</h2>`
     + Object.entries(CATS).map(([k,n]) => `<label class="tg"><span>${n}</span><input type="checkbox" data-cat="${k}" ${S.off.includes(k) ? "" : "checked"}></label>`).join("")
+    + `<h2>YouTube অ্যাপ</h2><label class="tg"><span>খুলতে PIN লাগবে<span class="s">YouTube-এর ভেতরে এই অ্যাপের কোনো ফিল্টার কাজ করে না।</span></span><input type="checkbox" data-ytlock ${S.ytLock ? "checked" : ""}></label>`
     + `<div class="row"><button class="pill" data-newpin>PIN বদলান</button><button class="pill" data-clear>ইতিহাস মুছুন</button><button class="pill solid" data-go="home">লক করে বের হন</button></div></div>`;
 }
 function watchHtml() {
@@ -226,9 +227,11 @@ function watchHtml() {
 function render() {
   if (page === "watch") return;
   nav(); let h = "";
+  if (page === "youtube") h = lockHtml("YouTube খুলতে PIN দিন।");
   if (page === "home") {
+    h += `<button class="yt-tile" data-go="youtube"><i></i><span><b>YouTube অ্যাপ</b><span class="s">আসল YouTube খুলবে${S.ytLock ? "। PIN লাগবে" : ""}</span></span></button>`;
     const cs = Object.keys(CATS).filter(c => !["short","edit","other"].includes(c) && !S.off.includes(c));
-    h = `<div class="chips">${["all",...cs].map(c => `<button class="chip" data-chip="${c}" aria-pressed="${chip === c}">${c === "all" ? "সব" : CATS[c]}</button>`).join("")}</div>` + feedHtml(v => chip === "all" || v.cats.includes(chip));
+    h += `<div class="chips">${["all",...cs].map(c => `<button class="chip" data-chip="${c}" aria-pressed="${chip === c}">${c === "all" ? "সব" : CATS[c]}</button>`).join("")}</div>` + feedHtml(v => chip === "all" || v.cats.includes(chip));
   }
   if (page === "search") h = `<h2>"${esc(query)}" এর ফলাফল</h2>` + feedHtml(() => true);
   if (page === "shorts") h = `<h2>শর্টস</h2>` + feedHtml(v => v.cats.includes("short"), "shorts");
@@ -262,6 +265,8 @@ async function startPlayer(v) {
 function stopPlayer() { try { player?.destroy(); } catch (e) {} player = null; }
 
 /* ---------- Navigation ---------- */
+// The app shell catches this address and starts the installed YouTube app.
+const openYouTube = () => { location.href = "https://com.omini.app/open-youtube"; };
 function show(p) {
   stopPlayer();
   if (p !== "settings") { unlocked = false; changing = false; }
@@ -271,7 +276,7 @@ function show(p) {
   else render();
   scrollTo(0, 0);
 }
-function go(p) { stack.push({page, query, chip, cur}); show(p); }
+function go(p) { if (p === "youtube" && !S.ytLock) return openYouTube(); stack.push({page, query, chip, cur}); show(p); }
 window.appBack = () => {
   const s = stack.pop(); if (!s) return false;
   ({query, chip, cur} = s); show(s.page); return true;
@@ -295,6 +300,7 @@ async function unlock() {
   }
   S.fails = 0; changing = false; save(); unlocked = true;
   if (page === "settings") render();
+  if (page === "youtube") { unlocked = false; window.appBack(); openYouTube(); }
 }
 const clearFeeds = () => { for (const k in feeds) delete feeds[k]; };
 
@@ -335,6 +341,7 @@ document.addEventListener("click", e => {
   if ("clear" in d) { S.hist = []; save(); b.textContent = "মুছে ফেলা হয়েছে"; }
 });
 document.addEventListener("change", e => {
+  if ("ytlock" in e.target.dataset && unlocked) { S.ytLock = e.target.checked; return save(); }
   const c = e.target.dataset.cat; if (!c || !unlocked) return;
   S.off = e.target.checked ? S.off.filter(x => x !== c) : [...S.off, c];
   if (S.off.includes(chip)) chip = "all";

@@ -1,4 +1,4 @@
-# Omini v4
+# Omini v5
 
 ## APK বানানো (Termux)
 আগে জিপ ফাইলটি Downloads ফোল্ডারে রাখুন।
@@ -6,15 +6,15 @@
 ```bash
 pkg install -y unzip
 termux-setup-storage
-cd ~ && unzip -o ~/storage/downloads/Omini-Android-v4.zip
-bash ~/Omini-Android-v4/upload.sh
+cd ~ && unzip -o ~/storage/downloads/Omini-Android-v5.zip
+bash ~/Omini-Android-v5/upload.sh
 ```
 
 `gh auth login` চাইলে: GitHub.com > SSH > আপনার SSH key > ব্রাউজারে লগইন।
 APK তৈরি হয় GitHub Actions-এ, ফোনে নয়।
 
 ## ইনস্টল
-v3 ইনস্টল থাকলে সরাসরি ওপরে ইনস্টল করুন। তার আগের ভার্সন থাকলে একবার আনইনস্টল করুন।
+v3 বা v4 ইনস্টল থাকলে সরাসরি ওপরে ইনস্টল করুন। তার আগের ভার্সন থাকলে একবার আনইনস্টল করুন।
 সাইনিং কি থাকে Termux-এর ~/.omini-keystore ফোল্ডারে ও GitHub secret-এ; ফোল্ডারটি মুছবেন না।
 
 ## প্রথমবার
@@ -23,6 +23,7 @@ v3 ইনস্টল থাকলে সরাসরি ওপরে ইনস�
 3. কী কী দেখাবে বেছে নিন। শুরুতে মুভি, গান, শর্টস ও এডিট বন্ধ।
 
 ## সীমাবদ্ধতা
+- "YouTube অ্যাপ" বোতাম আসল YouTube খোলে। সেখানে Omini-র কোনো ফিল্টার কাজ করে না।
 - "কোন ভিডিও আসবে না" তালিকা AI চেষ্টা করে মানে, শতভাগ নিশ্চয়তা নেই। হুবহু শব্দ মিললে অ্যাপ নিজেই আটকায়।
 - Groq, OpenRouter ও Mistral-এর ফ্রি মডেলের বিচার Gemini থেকে আলাদা হতে পারে, আর ভিডিওর তথ্য তাদের কাছেও যায়।
 - Gemini শিরোনাম, বিবরণ, ট্যাগ ও দৈর্ঘ্য দেখে বিচার করে, পুরো ভিডিও দেখে না। ভুল হতে পারে।
